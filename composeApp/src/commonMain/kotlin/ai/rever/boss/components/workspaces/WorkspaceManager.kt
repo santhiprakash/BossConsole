@@ -656,7 +656,11 @@ class WorkspaceManager(
             // destroyed the first. The minted id is written back with the Space below, so it
             // stays stable across launches instead of being re-minted on every load.
             val raw = WorkspaceSerializer.deserialize(jsonString)
-            val withSafeId = raw.withImportableId()
+            // Every id a live Space already answers to - a file the load scan recorded, or a row
+            // in the picker. An import carrying one resolves to THAT Space's file through
+            // fileNameFor and replaces its row (#1919), so the identity rule re-mints it.
+            val registeredIds = loadedFileNames.keys + _workspaces.value.map { it.id }
+            val withSafeId = raw.withImportableId(registeredIds)
             if (raw.id != withSafeId.id) {
                 logger.info(
                     LogCategory.WORKSPACE,

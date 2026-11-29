@@ -132,7 +132,7 @@ class ImportReservedSpaceIdTest {
             ) { "could not find $relative" }
         val importBody = source.substringAfter("fun importWorkspace(").substringBefore("\n    fun ")
 
-        assertTrue("withImportableId()" in importBody, "importWorkspace must fix the identity with withImportableId")
+        assertTrue("withImportableId(" in importBody, "importWorkspace must fix the identity with withImportableId")
         assertTrue("uniqueWorkspaceName(" in importBody, "importWorkspace must ensure unique name")
     }
 
@@ -170,15 +170,21 @@ class ImportReservedSpaceIdTest {
     }
 
     /**
-     * The gate #1627 asks for, driven through the real manager. `withImportableId` checks the id
-     * against `fileNameForId`, but `fileNameFor` answers a name the load scan recorded into
+     * The #1627 save-site gate's recorded-name branch, post-#1919. `withImportableId` checks the
+     * id against `fileNameForId`, but `fileNameFor` answers a name the load scan recorded into
      * `loadedFileNames` first - a file on disk named like a session record whose contents carry
-     * an ordinary id passes the identity rule and then saves over the record. The refusal lands
-     * before the write is even queued, so the record is byte-identical no matter when Main runs.
+     * an ordinary id used to pass the identity rule and then save over the record, so the gate
+     * refused the write.
+     *
+     * That id is now a registered one: it re-mints before the gate is reached, so the clone saves
+     * under its own fresh file and the record is never the write target. The import therefore
+     * SUCCEEDS where it used to return null - the collision the gate answered no longer exists by
+     * the time `fileNameFor` runs. The record stays byte-identical either way; the gate stays as
+     * the dead-code guard behind the re-mint.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `import resolved onto a recorded reserved file name is refused before the write`() =
+    fun `import carrying an id recorded against a reserved file name re-mints instead of refusing`() =
         runTest {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             try {
@@ -200,13 +206,15 @@ class ImportReservedSpaceIdTest {
                         LayoutWorkspace(id = "victim-space", name = "Re-imported", description = "d", layout = layout),
                     )
 
-                assertNull(
-                    manager.importWorkspace(document),
-                    "the write target resolves to a session record - the import must be refused",
-                )
-                Thread.sleep(50)
-                runCurrent()
+                val clone = manager.importWorkspace(document)
+                assertNotNull(clone, "the id is a registered Space's - the clone re-mints instead of refusing")
+                assertNotEquals("victim-space", clone.id)
+                awaitMain { File(dir, WorkspaceFileManagerCommon.fileNameForId(clone.id)).isFile }
                 assertEquals(untouched, sessionFile.readText(), "the reserved record is never written")
+                assertTrue(
+                    manager.workspaces.value.any { it.id == "victim-space" },
+                    "the Space recorded under the reserved name keeps its row",
+                )
             } finally {
                 Dispatchers.resetMain()
             }

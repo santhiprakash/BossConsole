@@ -83,7 +83,8 @@ internal fun reservedWorkspaceStoreFileName(id: String): String? {
 
 /**
  * [this] with an identity it is safe to import under: [withStableId], and additionally a fresh id
- * when the one it carries is a slot or would save over a reserved record.
+ * when the one it carries is a slot, would save over a reserved record, or is already registered
+ * to a live Space.
  *
  * `importWorkspace` (Open from File) saved a Space under whatever id its JSON carried. The MCP
  * create path refuses a slot id and a reserved file name (#926); the import had neither guard. So
@@ -92,6 +93,13 @@ internal fun reservedWorkspaceStoreFileName(id: String): String? {
  * the crash-recovery record - which is exactly what an exported Last Session carries, so opening
  * one on another machine replaced THAT machine's record.
  *
+ * A live Space's own id is the same hazard from the inside: `WorkspaceManager.fileNameFor`
+ * resolves it through `loadedFileNames` to THAT Space's file, so the import overwrote the
+ * original's data, and the by-id list update replaced its picker row - the user kept one row,
+ * renamed, over the shared file, and deleting it deleted the original's data (#1919).
+ * [registeredIds] is every id a loaded file or a picker row already answers to; membership
+ * re-mints exactly as the slot and reserved cases do.
+ *
  * Re-minted rather than refused, because an import is a person asking for a layout: the id is an
  * implementation detail they neither chose nor see, and a fresh one gives them the layout without
  * destroying anything. A refusal would be the MCP path's answer, where the caller chose the id.
@@ -99,9 +107,13 @@ internal fun reservedWorkspaceStoreFileName(id: String): String? {
  * NOT folded into [withStableId]: the load scan uses that, and the real session record carries
  * `last-session` legitimately - re-minting it there would orphan the record on every launch.
  */
-internal fun LayoutWorkspace.withImportableId(): LayoutWorkspace {
+internal fun LayoutWorkspace.withImportableId(registeredIds: Set<String> = emptySet()): LayoutWorkspace {
     val stable = withStableId()
-    return if (isSpaceSlot(stable.id) || reservedWorkspaceStoreFileName(stable.id) != null) {
+    return if (
+        isSpaceSlot(stable.id) ||
+        reservedWorkspaceStoreFileName(stable.id) != null ||
+        stable.id in registeredIds
+    ) {
         stable.copy(id = mintWorkspaceId())
     } else {
         stable
