@@ -116,7 +116,7 @@ jobs:
   # macOS ARM64 build
   build-macos-arm64:
     needs: build-branding-tool
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - name: Checkout
